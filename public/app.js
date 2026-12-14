@@ -159,12 +159,117 @@ function removeTile(tile) {
   if (tile.root.classList.contains('max')) grid.classList.remove('solo');
 }
 
+// Tiles sit in rows. Each row has its own column widths, and every size is a
+// share of the space available, so a layout survives resizing the window.
+const GAP = 8, MIN_W = 220, MIN_H = 120, ROW_H = 240;
+const savedSizes = (() => { try { return JSON.parse(localStorage.sizes) || {}; } catch { return {}; } })();
+let plan = { key: '', handles: [] };
+
 function layout() {
-  const n = grid.classList.contains('solo') ? 1 : tiles.size;
-  const chosen = Number($('#columns').value);
-  const auto = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
-  grid.style.gridTemplateColumns = `repeat(${Math.min(chosen || auto, Math.max(n, 1))}, minmax(0, 1fr))`;
+  const solo = grid.classList.contains('solo');
+  const list = solo ? [...tiles.values()].filter((t) => t.root.classList.contains('max')) : [...tiles.values()];
+  const n = list.length;
+  const chosen = matchMedia('(max-width: 800px)').matches ? 1 : Number($('#columns').value);
+  const cols = Math.max(1, Math.min(n, chosen || (n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4)));
+  const key = solo ? 'solo' : `${n}/${cols}`;
+  if (key !== plan.key) {
+    for (const h of plan.handles) h.node.remove();
+    const counts = [];
+    for (let left = n; left > 0; left -= cols) counts.push(Math.min(left, cols));
+    const saved = solo ? null : savedSizes[key];
+    plan = { key, handles: [], heights: saved?.heights || counts.map(() => 1 / counts.length), widths: saved?.widths || counts.map((c) => Array(c).fill(1 / c)) };
+    plan.widths.forEach((row, r) => {
+      const down = r < counts.length - 1;
+      if (down) addHandle({ r });
+      row.slice(1).forEach((_, c) => { addHandle({ r, c }); if (down) addHandle({ r, c, corner: true }); });
+    });
+  }
+  const rows = plan.heights.length;
+  plan.w = grid.clientWidth - GAP;
+  plan.h = Math.max(grid.clientHeight, rows * ROW_H) - GAP;
+  let i = 0, y = 0;
+  const xs = [], ys = [];
+  plan.widths.forEach((row, r) => {
+    let x = 0;
+    xs.push([]);
+    row.forEach((share, c) => {
+      place(list[i++].root, GAP + x, y, share * plan.w - GAP, plan.heights[r] * plan.h - GAP + (r === rows - 1 ? GAP : 0));
+      x += share * plan.w;
+      xs[r][c] = x;
+    });
+    y += plan.heights[r] * plan.h;
+    ys.push(y);
+  });
+  for (const { node, r, c, corner } of plan.handles) {
+    const top = r ? ys[r - 1] : 0;
+    if (corner) place(node, xs[r][c] - 4, ys[r] - GAP - 4, GAP + 8, GAP + 8);
+    else if (c === undefined) place(node, GAP, ys[r] - GAP, plan.w - GAP, GAP);
+    else place(node, xs[r][c], top, GAP, ys[r] - top - GAP);
+  }
 }
+
+function place(node, x, y, w, h) {
+  Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+}
+
+// Moves the line between two neighbours; what one gains the other loses.
+function shift(shares, i, delta, min) {
+  const both = shares[i] + shares[i + 1];
+  const floor = Math.min(min, both / 2);
+  shares[i] = Math.min(both - floor, Math.max(floor, shares[i] + delta));
+  shares[i + 1] = both - shares[i];
+}
+
+function addHandle({ r, c, corner }) {
+  const wide = c !== undefined, tall = !wide || corner;
+  const node = el('div', { className: `handle ${corner ? 'corner' : wide ? 'col' : 'row'}`, title: 'Drag to resize, double-click to even out' });
+  const p = plan;
+  const move = (dx, dy) => {
+    if (wide && dx) shift(p.widths[r], c, dx / p.w, MIN_W / p.w);
+    if (tall && dy) shift(p.heights, r, dy / p.h, MIN_H / p.h);
+    layout();
+  };
+  const save = () => {
+    savedSizes[p.key] = { heights: p.heights, widths: p.widths };
+    localStorage.sizes = JSON.stringify(savedSizes);
+  };
+  node.onpointerdown = (e) => {
+    if (e.button) return;
+    e.preventDefault(); // keeps typing focus in the terminal
+    node.setPointerCapture(e.pointerId);
+    const from = { x: e.clientX, y: e.clientY, heights: [...p.heights], row: [...p.widths[r]] };
+    node.classList.add('active');
+    node.onpointermove = (m) => {
+      // Always measured from the start, so the line stays under the pointer after hitting a limit.
+      p.heights.splice(0, Infinity, ...from.heights);
+      p.widths[r].splice(0, Infinity, ...from.row);
+      move(m.clientX - from.x, m.clientY - from.y);
+    };
+    node.onlostpointercapture = () => { node.onpointermove = null; node.classList.remove('active'); save(); };
+  };
+  node.ondblclick = () => {
+    if (wide) p.widths[r].fill(1 / p.widths[r].length);
+    if (tall) p.heights.fill(1 / p.heights.length);
+    layout();
+    save();
+  };
+  if (!corner) {
+    node.tabIndex = 0;
+    node.role = 'separator';
+    node.ariaOrientation = wide ? 'vertical' : 'horizontal';
+    node.ariaLabel = wide ? 'Resize width' : 'Resize height';
+    node.onkeydown = (e) => {
+      const step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      move(...step);
+      save();
+    };
+  }
+  plan.handles.push({ node, r, c, corner });
+  grid.append(node);
+}
+new ResizeObserver(() => layout()).observe(grid);
 
 function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60000);

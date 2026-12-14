@@ -18,6 +18,8 @@ Needs Node.js 20 or newer and Claude Code.
 - **Open in other windows** lists sessions running outside the deck. An idle one can be moved here, which ends
   Claude in the other window and resumes the conversation in the deck. You can also open a separate copy.
 - Tile colours: blue is working, amber needs you, green is ready, red has ended.
+- Drag the gaps between terminals to change their width or height. Drag where gaps meet to change both.
+  Double-click a gap to even it out. Sizes are remembered for each number of open terminals.
 - Reloading the page keeps every terminal running.
 
 | Key | Action |

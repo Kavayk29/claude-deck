@@ -33,12 +33,17 @@ header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 #summary { flex: 1; color: var(--muted); }
 header label { color: var(--muted); }
 header select { padding: 4px 6px; color: var(--text); }
-#grid { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 0 8px 8px; grid-auto-rows: minmax(240px, 1fr); overflow-y: auto; }
+#grid { flex: 1; min-height: 0; position: relative; overflow: hidden auto; margin-bottom: 8px; }
+.handle { position: absolute; z-index: 1; border-radius: 4px; touch-action: none; }
+.handle.col { cursor: col-resize; }
+.handle.row { cursor: row-resize; }
+.handle.corner { cursor: move; z-index: 2; }
+.handle:hover, .handle.active, .handle:focus-visible { background: var(--accent); }
 #empty { position: absolute; inset: 0 0 0 290px; display: grid; place-content: center; text-align: center; gap: 6px; pointer-events: none; }
 body.compact #empty { left: 0; }
 #empty h2 { font-size: 20px; } #empty p { color: var(--muted); }
 
-.tile { --state: var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0c1013; border: 2px solid var(--state); border-radius: 6px; overflow: hidden; }
+.tile { --state: var(--line); position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0c1013; border: 2px solid var(--state); border-radius: 6px; overflow: hidden; }
 .tile:focus-within { outline: 2px solid var(--text); outline-offset: 0; }
 [data-s=busy] { --state: #3fa2f7; --tint: #12304a; }
 [data-s=idle] { --state: #43b581; --tint: #16352a; }
@@ -62,4 +67,4 @@ dialog h2 { font-size: 17px; margin-bottom: 8px; }
 dialog p { color: var(--muted); margin-bottom: 18px; }
 dialog .row { justify-content: flex-end; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--bad); border-radius: 6px; padding: 10px 16px; max-width: 80vw; }
-@media (max-width: 800px) { aside { width: 220px; } #empty { left: 220px; } #grid { grid-template-columns: 1fr !important; } }
+@media (max-width: 800px) { aside { width: 220px; } #empty { left: 220px; } }
