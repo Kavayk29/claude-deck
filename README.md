@@ -30,6 +30,22 @@ Needs Node.js 20 or newer and Claude Code.
 | Ctrl+C with text selected | Copy |
 | Ctrl+V | Paste |
 
+## Jarvis
+
+A voice assistant in `jarvis/`: one Claude agent that watches your sessions and works on this PC (Windows only).
+Say "Hey Jarvis" and your request, or type on its page at http://127.0.0.1:4318.
+
+Setup: in `jarvis/`, run `py -3.11 -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt`.
+Start: `.venv\Scripts\pythonw.exe jarvis.py --open`. The first request downloads the speech model (about 480 MB).
+
+- The name is heard by Windows' offline recognizer and speech becomes text with faster-whisper on this PC. Audio is
+  never saved or sent. After "Hey Jarvis", the text of the request goes to Claude.
+- It runs `claude -p` in auto mode with your own login, so requests count towards your Claude limit. Spoken updates
+  about sessions do not use Claude.
+- `guard.py` makes deleting, sending, installing and changing settings wait for a click on the page. It recognizes
+  known commands and tools; it is not a sandbox, and Claude Code's auto mode checks the rest.
+- The conversation and settings are kept in `jarvis/data/`. Tests: `.venv\Scripts\python -m unittest` in `jarvis/`.
+
 ## Safety
 
 The server only listens on this computer and rejects requests from other websites. It has no login, so do not

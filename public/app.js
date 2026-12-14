@@ -408,6 +408,11 @@ $('#new').onsubmit = (e) => {
   e.preventDefault();
   start('/api/open', { kind: e.submitter?.value || 'claude', cwd: $('#cwd').value.trim() });
 };
+$('#jarvis').onclick = async () => {
+  const url = 'http://127.0.0.1:4318';
+  try { await fetch(`${url}/api/ping`, { mode: 'no-cors' }); } catch { return toast('Jarvis is not running. Start it with the Jarvis shortcut on your desktop.'); }
+  open(url, 'jarvis');
+};
 $('#quit').onclick = async () => {
   const ok = await ask('Quit Claude Deck?', 'This stops every terminal in the deck. Your Claude conversations stay saved. Closing only the browser tab keeps everything running.', [['yes', 'Quit deck']]);
   if (!ok) return;
