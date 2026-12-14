@@ -83,7 +83,7 @@ function openTerminal({ kind, cwd, sessionId, fork, title }) {
 function closeTerminal(id) {
   const term = terminals.get(id);
   if (!term) return;
-  if (!term.exited) term.proc.kill();
+  try { if (!term.exited) term.proc.kill(); } catch { /* already gone */ }
   for (const ws of term.clients) ws.close();
   terminals.delete(id);
 }
@@ -138,6 +138,7 @@ const actions = {
   '/api/open': openTerminal,
   '/api/move': moveHere,
   '/api/close': ({ id }) => { closeTerminal(id); return {}; },
+  '/api/quit': () => { quit(); return {}; },
 };
 
 // These terminals can run anything, so only this page may talk to the server:
@@ -167,7 +168,7 @@ const server = http.createServer(async (req, res) => {
     json(200, await action(JSON.parse(body)));
   } catch (e) {
     if (!(e instanceof UserError)) console.error(e);
-    json(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : 'Something went wrong. Check the Claude Deck window.' });
+    json(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : 'Something went wrong. Details are in deck.log.' });
   }
 });
 
@@ -184,26 +185,25 @@ server.on('upgrade', (req, socket, head) => {
       if (term.exited) return;
       let m;
       try { m = JSON.parse(raw); } catch { return; }
-      if (m.t === 'i' && typeof m.d === 'string') term.proc.write(m.d);
-      if (m.t === 'r' && m.cols > 1 && m.rows > 1 && m.cols < 1000 && m.rows < 1000) term.proc.resize(m.cols | 0, m.rows | 0);
+      try {
+        if (m.t === 'i' && typeof m.d === 'string') term.proc.write(m.d);
+        if (m.t === 'r' && m.cols > 1 && m.rows > 1 && m.cols < 1000 && m.rows < 1000) term.proc.resize(m.cols | 0, m.rows | 0);
+      } catch { /* the process ended a moment before its exit event */ }
     });
   });
 });
 
-function openBrowser() {
-  if (!process.argv.includes('--open')) return;
-  const [cmd, args] = WIN ? ['cmd.exe', ['/c', 'start', '', URL_]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [URL_]];
-  execFile(cmd, args, () => {});
+function quit() {
+  for (const id of [...terminals.keys()]) closeTerminal(id);
+  setTimeout(() => process.exit(0), 500);
 }
 
+// One terminal failing must not end all the others.
+process.on('uncaughtException', (e) => console.error(new Date().toISOString(), e));
+process.on('SIGINT', quit);
+
 server.on('error', (e) => {
-  if (e.code !== 'EADDRINUSE') throw e;
-  console.log(`Port ${PORT} is already in use. If that is Claude Deck, it is open at ${URL_}`);
-  openBrowser();
-  setTimeout(() => process.exit(0), 1000);
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use.` : e);
+  process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Claude Deck is running at ${URL_}\nKeep this window open. Closing it ends every terminal in the deck.`);
-  openBrowser();
-});
-process.on('SIGINT', () => { for (const id of [...terminals.keys()]) closeTerminal(id); process.exit(0); });
+server.listen(PORT, '127.0.0.1', () => console.log(`Claude Deck is running at ${URL_}`));

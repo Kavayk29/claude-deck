@@ -5,7 +5,8 @@ All your Claude Code sessions and terminals on one screen.
 ## Start
 
 Double-click `Claude Deck.cmd`, or run `npm install` once and then `npm start`.
-It opens http://127.0.0.1:4317. Keep the Claude Deck window open: closing it ends every terminal in the deck.
+It opens http://127.0.0.1:4317 and keeps running in the background, even with the browser closed.
+**Quit deck** stops it and every terminal in it. Errors go to `deck.log`.
 Conversations are saved by Claude Code, so you can resume them afterwards.
 
 Needs Node.js 20 or newer and Claude Code.

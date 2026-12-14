@@ -40,6 +40,22 @@ test('server', async (t) => {
     assert.equal((await post('/api/open', { cwd: os.homedir(), sessionId: '--evil' })).status, 400);
   });
 
+  await t.test('survives a terminal that exits by itself while being resized', async () => {
+    const { id } = await (await post('/api/open', { kind: 'shell', cwd: os.homedir() })).json();
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?id=${id}`, { origin: base });
+    let ended = false;
+    ws.on('message', (m) => { if (JSON.parse(m).t === 'x') ended = true; });
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ t: 'i', d: 'exit\r' }));
+    for (let i = 0; i < 1000 && !ended; i++) {
+      ws.send(JSON.stringify({ t: 'r', cols: 80 + (i % 9), rows: 30 }));
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.ok(ended);
+    await post('/api/close', { id });
+    assert.equal(await get({}), 200);
+  });
+
   await t.test('runs a shell, replays it on reconnect, and closes it', async () => {
     const { id } = await (await post('/api/open', { kind: 'shell', cwd: os.homedir() })).json();
     const blocked = new WebSocket(`ws://127.0.0.1:${PORT}/ws?id=${id}`, { origin: 'https://evil.example' });

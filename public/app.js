@@ -192,10 +192,11 @@ function drawSessions() {
   if (!rows.length) $('#sessions').append(el('h2', { textContent: q ? 'No sessions match' : 'No saved sessions yet' }));
 }
 
-let lost = false;
+let lost = false, stopped = false;
 async function refresh() {
+  if (stopped) return;
   try { data = await api('/api/state'); } catch {
-    if (!lost) toast('Lost the connection to Claude Deck. Is its window still open?');
+    if (!lost) toast('Lost the connection to Claude Deck. Double-click Claude Deck.cmd to start it again.');
     lost = true;
     $('#summary').textContent = 'Disconnected';
     return;
@@ -230,6 +231,14 @@ async function refresh() {
 $('#new').onsubmit = (e) => {
   e.preventDefault();
   start('/api/open', { kind: e.submitter?.value || 'claude', cwd: $('#cwd').value.trim() });
+};
+$('#quit').onclick = async () => {
+  const ok = await ask('Quit Claude Deck?', 'This stops every terminal in the deck. Your Claude conversations stay saved. Closing only the browser tab keeps everything running.', [['yes', 'Quit deck']]);
+  if (!ok) return;
+  stopped = true;
+  try { await api('/api/quit', {}); } catch { /* it may stop before it answers */ }
+  for (const tile of [...tiles.values()]) removeTile(tile);
+  $('#summary').textContent = 'Stopped. Double-click Claude Deck.cmd to start it again, then reload this page.';
 };
 $('#search').oninput = drawSessions;
 $('#toggle').onclick = () => document.body.classList.toggle('compact');

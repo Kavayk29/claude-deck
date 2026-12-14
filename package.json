@@ -5,7 +5,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js --open",
+    "start": "node launch.js",
+    "dev": "node server.js",
     "test": "node --test"
   },
   "engines": {
