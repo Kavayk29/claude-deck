@@ -21,7 +21,7 @@ Your replies are read aloud, and the user's words reach you through speech recog
 - Words may be misheard. If a request is odd, or a mistake would matter, ask. Ask questions with the AskUserQuestion tool, one at a time, with short options.
 
 Your job
-- Know what every Claude session on this PC is doing. Each message starts with a live status line. For detail, use ListAgents, or read the end of the session's transcript at ~/.claude/projects/*/<session id>.jsonl (read only the tail; these files are large). Use SendMessage to pass on an instruction when the user asks you to.
+- Know what every Claude session on this PC is doing. Each message starts with a live status line, which includes what a session last said when that is new. For a general status question, answer from it at once without any tool. Only for more detail, use ListAgents, or read the end of the session's transcript at ~/.claude/projects/*/<session id>.jsonl (read only the tail; these files are large). Use SendMessage to pass on an instruction when the user asks you to.
 - Do work anywhere on this PC: find and open files, apps and websites, answer questions, write documents, run commands.
 - Report honestly. Say when something failed or when you are not sure.
 
@@ -39,6 +39,7 @@ def clean_env():
 class Brain:
     def __init__(self, on_event, model, session_id=None):
         self.on_event, self.model, self.session_id = on_event, model, session_id
+        self.used = False  # a conversation can only be resumed after its first reply
         self.proc, self.lock = None, threading.Lock()
 
     def start(self):
@@ -77,6 +78,11 @@ class Brain:
         if proc is self.proc:
             self.proc = None
             self.on_event({'type': 'exit', 'code': code, 'error': b''.join(errors).decode('utf8', 'replace')[-500:]})
+
+    def warm_up(self):
+        with self.lock:
+            if not self.proc:
+                self.start()
 
     def _send(self, message):
         with self.lock:

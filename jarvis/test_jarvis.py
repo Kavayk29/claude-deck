@@ -2,7 +2,7 @@
 import unittest
 
 from guard import judge
-from jarvis import news, pick
+from jarvis import GOODBYE, news, pick
 from voice import after_name, speakable
 
 
@@ -60,6 +60,12 @@ class Words(unittest.TestCase):
         self.assertEqual(pick('the second one', options), 'Resume old.docx')
         self.assertEqual(pick('neither', options), 'Neither')
         self.assertEqual(pick('the one from my Downloads folder please', options), 'the one from my Downloads folder please')
+
+    def test_goodbye(self):
+        for text in ('Thank you.', "That's all, Jarvis.", 'Okay, thanks.', 'Bye bye!', 'No, that is all.'):
+            self.assertTrue(GOODBYE.fullmatch(text), text)
+        for text in ('Yes', 'Okay', 'No', 'Thank the team by email', 'What is that?', 'thanks, now open Chrome'):
+            self.assertIsNone(GOODBYE.fullmatch(text), text)
 
     def test_only_the_summary_is_spoken(self):
         self.assertEqual(speakable('**Done**, sir.\n---\n- long list'), 'Done, sir.')

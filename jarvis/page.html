@@ -47,6 +47,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
   <section class="set">
     <h2>Settings</h2>
     <label class="check"><input type="checkbox" id="updates">Tell me when a session finishes or needs me</label>
+    <label class="check"><input type="checkbox" id="follow">Keep listening after each answer</label>
     <label>Voice<select id="voice"></select></label>
     <label>Speed<select id="speed"><option value="0.9">Slow</option><option value="1.1">Normal</option><option value="1.3">Fast</option></select></label>
     <label>Claude model<select id="model"></select></label>
@@ -70,7 +71,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const post = (path, body = {}) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const MODES = {
-  ready: ['Ready', 'Say “Hey Jarvis”'], muted: ['Microphone off', 'Turn it on to use your voice, or type below'], listening: ['Listening', 'Speak now, sir'],
+  ready: ['Ready', 'Say “Hey Jarvis”'], muted: ['Microphone off', 'Turn it on to use your voice, or type below'], listening: ['Listening', 'Speak now, sir. No need to say my name'],
   thinking: ['Working on it', 'Press Stop to cancel'], speaking: ['Speaking', 'Press Stop to interrupt'], approval: ['Needs your click', 'Check the request below'],
   question: ['Waiting for your answer', 'Say “Hey Jarvis” and your answer, or click it'],
 };
@@ -96,7 +97,7 @@ function draw() {
     $('model').replaceChildren(...state.models.map((m) => new Option({ haiku: 'Haiku (fastest)', sonnet: 'Sonnet (balanced)', opus: 'Opus (smartest)' }[m], m)));
     for (const key of ['voice', 'speed', 'model']) $(key).value = state.settings[key];
   }
-  $('updates').checked = state.settings.updates;
+  for (const key of ['updates', 'follow']) $(key).checked = state.settings[key];
   $('problem').hidden = !state.problem;
   $('problem').textContent = state.problem;
   const card = JSON.stringify([state.approval, state.question]);
@@ -124,7 +125,7 @@ events.onerror = () => {
 $('say').onsubmit = (e) => { e.preventDefault(); const text = $('text').value.trim(); if (text) post('/api/ask', { text }); $('text').value = ''; };
 $('mic').onclick = () => post('/api/mic', { on: !state.mic });
 $('stop').onclick = () => post('/api/halt');
-$('updates').onchange = (e) => post('/api/set', { key: 'updates', value: e.target.checked });
+for (const key of ['updates', 'follow']) $(key).onchange = (e) => post('/api/set', { key, value: e.target.checked });
 for (const key of ['voice', 'model', 'speed']) {
   $(key).onchange = (e) => { post('/api/set', { key, value: key === 'speed' ? Number(e.target.value) : e.target.value }); e.target.blur(); };
 }

@@ -15,7 +15,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 RATE = 16000
 WAKE_SURE = 0.5
-UNLOAD_AFTER = 300
+UNLOAD_AFTER = 1800
 NAME = re.compile(r"\b(?:jarvis|jarvi|jervis|jarves|jarvas|javis|jarvish|jar ?vis|charvis|garvis|jarvis's)\b[\s,.!?]*", re.I)
 
 
@@ -23,6 +23,18 @@ def powershell(script, *args):
     return subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(HERE / script), *args],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                             creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def graphics_card():
+    """Makes the NVIDIA libraries that come with PyTorch usable, if any Python here has them."""
+    places = [os.environ.get('JARVIS_CUDA', '')] + [str(p) for pattern in ('miniconda3', 'anaconda3', 'AppData/Local/Programs/Python/Python3*')
+                                                    for p in Path.home().glob(f'{pattern}/Lib/site-packages/torch/lib')]
+    for place in places:
+        if place and os.path.exists(os.path.join(place, 'cublas64_12.dll')):
+            os.add_dll_directory(place)
+            os.environ['PATH'] = place + os.pathsep + os.environ['PATH']
+            return True
+    return False
 
 
 def after_name(text):
@@ -83,7 +95,14 @@ class Ears:
         with self.model_lock:
             if not self.model:
                 from faster_whisper import WhisperModel
-                self.model = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=6)
+                try:
+                    if not graphics_card():
+                        raise RuntimeError('no NVIDIA libraries')
+                    self.model = WhisperModel('small', device='cuda', compute_type='int8_float16')
+                    list(self.model.transcribe(np.zeros(RATE, 'float32'), language='en')[0])  # the first run is slow: do it now
+                except Exception as error:
+                    print('using the processor:', error, flush=True)
+                    self.model = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=6)
             self.used = time.time()
             return self.model
 
@@ -93,17 +112,17 @@ class Ears:
             self.model_lock.release()
 
     def record(self, back, wait, cancelled=lambda: False):
-        """Records until about 1.5 s of silence. `back` is how many seconds already heard to include."""
+        """Records until about 1 s of silence. `back` is how many seconds already heard to include."""
         from faster_whisper.vad import VadOptions, get_speech_timestamps
         options = VadOptions(min_speech_duration_ms=120, min_silence_duration_ms=200, speech_pad_ms=0)
         first = max(0, self.taken - int(back * 10))
         started = time.time()
         last_voice, spoke = started, back > 0
         while time.time() - started < 45 and self.on and not cancelled():
-            time.sleep(0.2)
-            if get_speech_timestamps(np.concatenate(list(self.ring)[-8:] or [np.zeros(1600, 'float32')]), options):
+            time.sleep(0.1)
+            if get_speech_timestamps(np.concatenate(list(self.ring)[-5:] or [np.zeros(1600, 'float32')]), options):
                 last_voice, spoke = time.time(), True
-            if time.time() - last_voice > (0.7 if spoke else wait):  # the check above already covers 0.8 s
+            if time.time() - last_voice > (0.5 if spoke else wait):  # the check above already covers 0.5 s
                 break
             if self.taken - first > 190:  # longer than the memory: stop before losing the start
                 break
@@ -111,10 +130,10 @@ class Ears:
             return None
         return np.concatenate(list(self.ring)[-(self.taken - first):] or [np.zeros(1600, 'float32')])
 
-    def transcribe(self, audio):
-        segments, _ = self.load().transcribe(audio, language=self.language, beam_size=3, vad_filter=True,
+    def transcribe(self, audio, names=''):
+        segments, _ = self.load().transcribe(audio, language=self.language, beam_size=3, vad_filter=True, hotwords=names or None,
                                              condition_on_previous_text=False, no_speech_threshold=0.6)
-        text = ' '.join(s.text.strip() for s in segments).strip()
+        text = ' '.join(s.text.strip() for s in segments if s.avg_logprob > -1.1).strip()
         self.used = time.time()
         return text
 

@@ -21,8 +21,9 @@ from voice import Ears, Mouth, after_name, speakable
 PORT = int(os.environ.get('JARVIS_PORT', 4318))
 URL = f'http://127.0.0.1:{PORT}'
 DATA = Path(os.environ.get('JARVIS_DATA', HERE / 'data'))
-DEFAULTS = {'voice': 'Microsoft Mark', 'speed': 1.1, 'mic': True, 'updates': True, 'model': 'sonnet', 'language': 'en', 'session': None}
+DEFAULTS = {'voice': 'Microsoft Mark', 'speed': 1.1, 'mic': True, 'updates': True, 'follow': True, 'model': 'sonnet', 'language': 'en', 'session': None}
 MODELS = ('haiku', 'sonnet', 'opus')
+GOODBYE = re.compile(r"\W*(?:(?:okay|ok|no|alright)\W+)?(?:thanks?(?: you)?(?: (?:so|very) much)?|that'?s (?:all|it)|that is all|good ?bye|bye(?: bye)?|stop listening|go to sleep|you)(?:,? (?:jarvis|sir))?\W*", re.I)
 
 
 def running(pid):
@@ -48,6 +49,27 @@ def claude_sessions(own=None):
         except (OSError, ValueError, KeyError):
             pass  # being rewritten; the next look gets it
     return sorted(found, key=lambda s: s['name'].lower())
+
+
+def latest_words(session_id, length=300):
+    """The last thing Claude said in a session, so that status questions need no searching."""
+    for file in (HOME / '.claude' / 'projects').glob(f'*/{session_id}.jsonl'):
+        try:
+            with open(file, 'rb') as f:
+                f.seek(max(0, file.stat().st_size - 400_000))
+                lines = f.read().decode('utf8', 'replace').split('\n')
+        except OSError:
+            return ''
+        for line in reversed(lines):
+            try:
+                record = json.loads(line)
+                if record['type'] == 'assistant' and not record.get('isSidechain'):
+                    for block in reversed(record['message']['content']):
+                        if block['type'] == 'text' and block['text'].strip():
+                            return re.sub(r'\s+', ' ', block['text']).strip()[:length]
+            except (ValueError, KeyError, TypeError):
+                pass  # cut line, or another kind of record
+    return ''
 
 
 def news(known, now, clock):
@@ -92,7 +114,7 @@ class Jarvis:
         self.lock = threading.RLock()
         self.watchers, self.speech = [], queue.Queue()
         self.speaking = self.listening = self.thinking = self.halted = False
-        self.spoke_at = 0
+        self.spoke_at, self.told = 0, {}
         self.approval = self.question = None  # what the agent is waiting for
         self.sessions, self.problem, self.retried = [], '', False
         self.mouth = Mouth()
@@ -100,8 +122,19 @@ class Jarvis:
         self.brain = Brain(self.event, self.settings['model'], self.settings['session'])
         threading.Thread(target=self._speak_loop, daemon=True).start()
         threading.Thread(target=self._watch_sessions, daemon=True).start()
+        threading.Thread(target=self._get_ready, daemon=True).start()
         if self.settings['mic']:
             self.microphone(True)
+
+    def _get_ready(self):
+        """Starts the slow parts now, so the first request is as quick as the rest."""
+        try:
+            self.brain.warm_up()
+            if self.settings['mic']:
+                self.ears.load()
+        except Exception as error:
+            self.problem = str(error)
+            self.changed()
 
     # --- state shown on the page
 
@@ -115,7 +148,8 @@ class Jarvis:
     def changed(self, save=False):
         with self.lock:
             if save:
-                self.settings['session'] = self.brain.session_id
+                if self.brain.used:
+                    self.settings['session'] = self.brain.session_id
                 part = DATA / 'data.tmp'
                 part.write_text(json.dumps({'settings': self.settings, 'log': self.log[-200:]}), 'utf8')
                 part.replace(DATA / 'data.json')
@@ -147,8 +181,8 @@ class Jarvis:
                 time.sleep(0.3)  # let the echo fade before listening again
                 self.speaking, self.spoke_at = False, time.time()
                 self.changed()
-            if listen_after and self.ears.on and self.speech.empty():
-                threading.Thread(target=self.listen, args=(0, 7), daemon=True).start()
+            if listen_after and self.ears.on and self.speech.empty() and not self.approval and (self.question or not self.thinking):
+                threading.Thread(target=self.listen, args=(0, 8), daemon=True).start()
 
     # --- ears
 
@@ -180,19 +214,21 @@ class Jarvis:
             if not back:
                 self.ears.ring.clear()
             audio = self.ears.record(back, wait)
-            heard = self.ears.transcribe(audio) if audio is not None else ''
+            heard = self.ears.transcribe(audio, ', '.join(['Jarvis', 'Claude', *(s['name'] for s in self.sessions)])) if audio is not None else ''
         except Exception as error:
             self.problem = f'I could not hear that: {error}'
         self.listening = False
         self.changed()
-        if back:
-            heard = after_name(heard)
-            if heard is None:
-                return
-            if not heard:
-                return self.say('Yes, sir?', listen_after=True)
-        if heard:
-            self.request(heard)
+        named = after_name(heard)
+        if named is None and (back or not re.search(r'\w', heard)):
+            return
+        if not back and not self.question and GOODBYE.fullmatch(heard):
+            return  # the conversation is over: wait for the name again
+        if named == '':
+            return self.say('Yes, sir?', listen_after=True)
+        # while it keeps listening, "Hey Jarvis, ..." also works but is not needed
+        text = named if named and (back or re.match(r'\W*(?:(?:hey|hi|hello|ok|okay)\W+)?j[ae]r?v', heard, re.I)) else heard
+        self.request(text)
 
     # --- requests and answers
 
@@ -208,8 +244,13 @@ class Jarvis:
             return self.reply_to_question(text)
         self.thinking = True
         self.changed()
-        sessions = '; '.join(f"{s['name']} [{s['id']}]: {s['status']}" for s in self.sessions) or 'none open'
-        self.brain.ask(f"[{time.strftime('%A %d %B %Y, %H:%M')}. Claude sessions: {sessions}]\n{text}")
+        sessions = []
+        for s in self.sessions:
+            said = latest_words(s['id'])
+            sessions.append(f"{s['name']} [{s['id']}]: {s['status']}" + (f'. Last said: "{said}"' if said != self.told.get(s['id']) else ''))
+            self.told[s['id']] = said
+        self.sent = (f"[{time.strftime('%A %d %B %Y, %H:%M')}. Claude sessions: {'; '.join(sessions) or 'none open'}]\n{text}")
+        self.brain.ask(self.sent)
         self.changed(save=True)
 
     def decide(self, request_id, allow):
@@ -265,7 +306,7 @@ class Jarvis:
                 if block['type'] == 'text' and block['text'].strip():
                     self.note('jarvis', block['text'].strip())
                     if not self.halted:
-                        self.say(block['text'], listen_after=speakable(block['text']).endswith('?'))
+                        self.say(block['text'])
                 elif block['type'] == 'tool_use' and block['name'] not in ('AskUserQuestion', 'ToolSearch'):
                     data = block['input']
                     about = next((data[k] for k in ('description', 'file_path', 'query', 'pattern') if data.get(k)), block['name'])
@@ -279,19 +320,26 @@ class Jarvis:
                 self.question = None
             self.changed()
         elif kind == 'result':
+            self.brain.used = True
             self.thinking = self.retried = False
             stopped, self.halted = self.halted, False
             if message.get('is_error') and not stopped and message.get('subtype') != 'error_during_execution':
                 text = str(message.get('result') or message.get('subtype'))
                 self.note('event', text)
                 self.say(f'Sir, Claude reported a problem. {text}')
+            elif self.settings['follow'] and not stopped:
+                self.say('', listen_after=True)  # keep the conversation going
             self.changed()
         elif kind == 'exit':
+            waiting = self.thinking
             self.thinking, self.halted, self.approval, self.question = False, False, None, None
             if not self.retried and 'No conversation found' in message['error']:
                 self.retried, self.brain.session_id = True, None  # the old conversation is gone: start a new one
-                self.note('event', 'The earlier conversation could not be found.')
-                return self.say('I had to start a fresh conversation, sir. Please ask me again.')
+                self.note('event', 'The earlier conversation could not be found, so this is a new one.')
+                if not waiting:
+                    return self.brain.warm_up()
+                self.thinking = True
+                return self.brain.ask(self.sent)
             self.note('event', f"Claude stopped. {message['error']}".strip())
             self.say('Sir, my connection to Claude stopped. Ask me again and I will restart it.')
 
@@ -328,7 +376,7 @@ class Jarvis:
             time.sleep(4)
 
     def set(self, key, value):
-        if key == 'voice' and value in self.mouth.voices or key == 'updates' and isinstance(value, bool) \
+        if key == 'voice' and value in self.mouth.voices or key in ('updates', 'follow') and isinstance(value, bool) \
                 or key == 'speed' and isinstance(value, (int, float)) and 0.5 <= value <= 2:
             self.settings[key] = value
         elif key == 'model' and value in MODELS and value != self.settings['model']:

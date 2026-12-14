@@ -40,6 +40,10 @@ Start: `.venv\Scripts\pythonw.exe jarvis.py --open`. The first request downloads
 
 - The name is heard by Windows' offline recognizer and speech becomes text with faster-whisper on this PC. Audio is
   never saved or sent. After "Hey Jarvis", the text of the request goes to Claude.
+- After each answer it listens for 8 more seconds, so you can carry on without saying the name. "Thank you" or silence
+  ends the conversation. While it listens, anyone speaking nearby can be taken for you. This can be turned off.
+- Speech recognition uses an NVIDIA card if a Python on this PC has PyTorch with CUDA 12 (or set `JARVIS_CUDA` to the
+  folder with `cublas64_12.dll`), and the processor otherwise.
 - It runs `claude -p` in auto mode with your own login, so requests count towards your Claude limit. Spoken updates
   about sessions do not use Claude.
 - `guard.py` makes deleting, sending, installing and changing settings wait for a click on the page. It recognizes
