@@ -38,19 +38,21 @@ header select { padding: 4px 6px; color: var(--text); }
 body.compact #empty { left: 0; }
 #empty h2 { font-size: 20px; } #empty p { color: var(--muted); }
 
-.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0c1013; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.tile:focus-within { border-color: var(--accent); }
-.tile.attention { border-color: var(--wait); }
+.tile { --state: var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0c1013; border: 2px solid var(--state); border-radius: 6px; overflow: hidden; }
+.tile:focus-within { outline: 2px solid var(--text); outline-offset: 0; }
+[data-s=busy] { --state: #3fa2f7; --tint: #12304a; }
+[data-s=idle] { --state: #43b581; --tint: #16352a; }
+[data-s=ended] { --state: var(--bad); --tint: #43211d; }
+[data-s=waiting], .tile.attention { --state: #ffb02e; --tint: #5a3d08; }
 #grid.solo .tile:not(.max) { display: none; }
-.bar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--panel); }
-.attention .bar { background: #3a2f1c; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--tint, var(--panel)); }
 .bar b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar .where { flex: 1; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar .status { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.status[data-s=busy] { color: var(--accent); }
-.status[data-s=waiting], .attention .status { color: var(--wait); }
-.status[data-s=ended] { color: var(--bad); }
-.bar button { background: none; border-color: transparent; padding: 2px 8px; color: var(--muted); }
+.bar .where { flex: 1; color: #b9c5cb; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .status { font-size: 12px; font-weight: 600; white-space: nowrap; border-radius: 4px; padding: 1px 8px; background: var(--state); color: #0b1114; }
+.bar .status:empty { display: none; }
+.tile[data-s=starting] .status { color: var(--text); }
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--state); }
+.bar button { background: none; border-color: transparent; padding: 2px 8px; color: #b9c5cb; }
 .bar button:hover { color: var(--text); background: var(--raised); }
 .screen { flex: 1; min-height: 0; padding: 6px 0 0 8px; overflow: hidden; }
 

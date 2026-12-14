@@ -17,7 +17,7 @@ Needs Node.js 20 or newer and Claude Code.
 - **Recent** lists saved sessions. Click one to resume it.
 - **Open in other windows** lists sessions running outside the deck. An idle one can be moved here, which ends
   Claude in the other window and resumes the conversation in the deck. You can also open a separate copy.
-- An amber border means Claude finished or needs an answer.
+- Tile colours: blue is working, amber needs you, green is ready, red has ended.
 - Reloading the page keeps every terminal running.
 
 | Key | Action |

@@ -132,7 +132,10 @@ function addTile(t) {
     }
     return true;
   });
-  root.addEventListener('focusin', () => root.classList.remove('attention'));
+  root.addEventListener('focusin', () => {
+    root.classList.remove('attention');
+    status.textContent = LABELS[tile.state] ?? tile.state ?? '';
+  });
   max.onclick = () => maximize(tile);
   close.onclick = () => closeTile(tile);
   new ResizeObserver(() => { clearTimeout(tile.timer); tile.timer = setTimeout(() => tiles.has(tile.id) && fit(tile), 80); }).observe(screen);
@@ -171,6 +174,7 @@ function ago(ms) {
   return `${Math.round(m / 1440)} d ago`;
 }
 
+const dot = (status) => { const d = el('span', { className: 'dot' }); d.dataset.s = status; return d; };
 let drawn = '';
 function drawSessions() {
   const q = $('#search').value.trim().toLowerCase();
@@ -180,14 +184,14 @@ function drawSessions() {
     ['Open in other windows', list.filter((s) => s.elsewhere), (s) => LABELS[s.elsewhere] || s.elsewhere],
     ['Recent', list.filter((s) => !s.terminal && !s.elsewhere).slice(0, 100), (s) => ago(s.updatedAt)],
   ].filter(([, items]) => items.length);
-  const rows = groups.map(([name, items, note]) => [name, items.map((s) => [s, `${folder(s.cwd)}, ${note(s)}`])]);
-  const key = JSON.stringify(rows.map(([n, items]) => [n, items.map(([s, note]) => [s.id, s.title, note])]));
+  const rows = groups.map(([name, items, note]) => [name, items.map((s) => [s, `${folder(s.cwd)}, ${note(s)}`, s.elsewhere || data.terminals.find((t) => t.id === s.terminal)?.status])]);
+  const key = JSON.stringify(rows.map(([n, items]) => [n, items.map(([s, note, status]) => [s.id, s.title, note, status])]));
   if (key === drawn) return; // keeps keyboard focus and scroll while nothing changed
   drawn = key;
   $('#sessions').replaceChildren(...rows.flatMap(([name, items]) => [
     el('h2', { textContent: name }),
-    ...items.map(([s, note]) => el('button', { className: 'session', title: `${s.title}\n${s.cwd}`, onclick: () => pick(data.sessions.find((x) => x.id === s.id) || s) },
-      el('b', { textContent: s.title }), el('small', { textContent: note }))),
+    ...items.map(([s, note, status]) => el('button', { className: 'session', title: `${s.title}\n${s.cwd}`, onclick: () => pick(data.sessions.find((x) => x.id === s.id) || s) },
+      el('b', { textContent: s.title }), el('small', {}, ...(status ? [dot(status)] : []), note))),
   ]));
   if (!rows.length) $('#sessions').append(el('h2', { textContent: q ? 'No sessions match' : 'No saved sessions yet' }));
 }
@@ -213,8 +217,8 @@ async function refresh() {
     tile.title.textContent = t.title;
     tile.where.textContent = folder(t.cwd);
     tile.where.title = t.cwd;
-    tile.status.textContent = LABELS[t.status] ?? t.status;
-    tile.status.dataset.s = t.status;
+    tile.status.textContent = tile.root.classList.contains('attention') ? LABELS.waiting : LABELS[t.status] ?? t.status;
+    tile.root.dataset.s = t.status;
   }
   layout();
   const working = data.terminals.filter((t) => t.status === 'busy').length;
