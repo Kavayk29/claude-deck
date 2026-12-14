@@ -59,7 +59,9 @@ body.compact #empty { left: 0; }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--state); }
 .bar button { background: none; border-color: transparent; padding: 2px 8px; color: #b9c5cb; }
 .bar button:hover { color: var(--text); background: var(--raised); }
-.screen { flex: 1; min-height: 0; padding: 6px 0 0 8px; overflow: hidden; }
+.screen { flex: 1; min-height: 0; position: relative; padding: 6px 0 0 8px; overflow: hidden; }
+.preview { position: absolute; inset: 0; z-index: 20; padding: 6px 0 0 8px; background: #0c1013; overflow: hidden; pointer-events: none; visibility: hidden; }
+.preview.on { visibility: visible; }
 
 dialog { margin: auto; width: min(440px, 90vw); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
 dialog::backdrop { background: #0009; }

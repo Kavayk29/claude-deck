@@ -77,11 +77,13 @@ function connect(tile) {
   tile.ws = ws;
   ws.onmessage = ({ data: raw }) => {
     const m = JSON.parse(raw);
-    if (m.t === 'o') tile.term.write(m.d);
-    if (m.t === 'x') tile.term.write(`\r\n\x1b[33mThis terminal has ended (code ${m.code}).\x1b[0m\r\n`);
+    if (m.t === 'o') showOutput(tile, m.d);
+    if (m.t === 'x') showOutput(tile, `\r\n\x1b[33mThis terminal has ended (code ${m.code}).\x1b[0m\r\n`);
     if (m.t === 'replay') {
       // Replayed output can contain terminal queries; answering them again would type into Claude.
       tile.replaying = true;
+      dropPreview(tile.preview);
+      tile.preview = null;
       tile.term.reset();
       tile.term.write(m.d, () => { tile.replaying = false; tile.size = ''; fit(tile); });
     }
@@ -95,12 +97,79 @@ function send(tile, msg) {
 
 function fit(tile) {
   if (!tile.screen.clientWidth || tile.replaying) return;
-  tile.fit.fit();
-  const { cols, rows } = tile.term;
-  if (tile.size === `${cols}x${rows}`) return;
-  tile.size = `${cols}x${rows}`;
-  send(tile, { t: 'r', cols, rows });
+  const size = tile.fit.proposeDimensions();
+  if (!size || tile.size === `${size.cols}x${size.rows}`) return;
+  const first = !tile.size;
+  tile.size = `${size.cols}x${size.rows}`;
+  if (first) tile.term.resize(size.cols, size.rows);
+  else previewSize(tile, size);
+  send(tile, { t: 'r', cols: size.cols, rows: size.rows });
 }
+
+// Windows redraws the whole screen on every resize, and each redraw can leave a
+// half-drawn copy in the scroll history. So while a size is changing, a temporary
+// terminal on top shows the redraws, and the real one is resized once at the end.
+function previewSize(tile, { cols, rows }) {
+  if (!tile.preview) {
+    const node = el('div', { className: 'preview' });
+    const term = new Terminal({ ...TERM_OPTIONS, scrollback: 0, disableStdin: true, cursorBlink: false });
+    tile.screen.append(node);
+    term.open(node);
+    tile.preview = { node, term };
+  }
+  const { preview } = tile;
+  preview.term.resize(cols, rows);
+  preview.output = ''; // only what is drawn for the newest size gets kept
+  clearTimeout(preview.timer);
+  const timer = preview.timer = setTimeout(() => preview.term.write('', () => {
+    if (tile.preview !== preview || preview.timer !== timer) return; // resized again meanwhile
+    tile.preview = null;
+    tile.term.resize(cols, rows);
+    const keep = linesScrolledOff(tile.term, preview.term);
+    tile.term.write((keep ? `\x1b[${rows};1H${'\n'.repeat(keep)}` : '') + preview.output, () => dropPreview(preview));
+  }), 300);
+}
+
+// Windows may have scrolled lines away during the resize without saying so. Finds how
+// many, so they can go into the history here instead of being drawn over.
+function linesScrolledOff(real, redrawn) {
+  const screen = (t) => Array.from({ length: t.rows }, (_, i) => t.buffer.active.getLine(t.buffer.active.baseY + i)?.translateToString(true) ?? '');
+  const before = screen(real), top = screen(redrawn).slice(0, 4);
+  if (!top.some((line) => line.trim())) return 0;
+  return Math.max(0, before.findIndex((_, k) => top.every((line, i) => before[k + i] === line)));
+}
+
+function dropPreview(preview) {
+  if (!preview) return;
+  clearTimeout(preview.timer);
+  preview.term.dispose();
+  preview.node.remove();
+}
+
+function showOutput(tile, d) {
+  const { preview } = tile;
+  if (!preview) return tile.term.write(d);
+  preview.output += d;
+  // Stays hidden until it has something to show, so the session never flashes empty.
+  preview.term.write(d, () => preview.node.classList.add('on'));
+}
+
+// Refits while a resize is still going on, not only once it stops, but no faster
+// than a session can redraw.
+const FIT_EVERY = 60;
+function fitSoon(tile) {
+  if (tile.timer) return;
+  tile.timer = setTimeout(() => {
+    tile.timer = 0;
+    tile.fitAt = performance.now();
+    if (tiles.has(tile.id)) fit(tile);
+  }, Math.max(0, FIT_EVERY - (performance.now() - (tile.fitAt || 0))));
+}
+
+const TERM_OPTIONS = {
+  fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: 13, scrollback: 8000, cursorBlink: true,
+  theme: { background: '#0c1013', foreground: '#e4eaed', cursor: '#62c3b0', selectionBackground: '#3b5560' },
+};
 
 function addTile(t) {
   const title = el('b'), where = el('span', { className: 'where' }), status = el('span', { className: 'status' });
@@ -108,10 +177,7 @@ function addTile(t) {
   const close = el('button', { textContent: '✕', title: 'Close', ariaLabel: 'Close terminal' });
   const screen = el('div', { className: 'screen' });
   const root = el('article', { className: 'tile' }, el('div', { className: 'bar' }, title, where, status, max, close), screen);
-  const term = new Terminal({
-    fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: 13, scrollback: 8000, cursorBlink: true,
-    theme: { background: '#0c1013', foreground: '#e4eaed', cursor: '#62c3b0', selectionBackground: '#3b5560' },
-  });
+  const term = new Terminal(TERM_OPTIONS);
   const tile = { id: t.id, root, title, where, status, screen, term, fit: new FitAddon.FitAddon() };
   tiles.set(t.id, tile);
   grid.append(root);
@@ -138,7 +204,7 @@ function addTile(t) {
   });
   max.onclick = () => maximize(tile);
   close.onclick = () => closeTile(tile);
-  new ResizeObserver(() => { clearTimeout(tile.timer); tile.timer = setTimeout(() => tiles.has(tile.id) && fit(tile), 80); }).observe(screen);
+  new ResizeObserver(() => fitSoon(tile)).observe(screen);
   connect(tile);
 }
 
@@ -154,6 +220,7 @@ async function closeTile(tile) {
 function removeTile(tile) {
   tiles.delete(tile.id);
   tile.ws.close();
+  dropPreview(tile.preview);
   tile.term.dispose();
   tile.root.remove();
   if (tile.root.classList.contains('max')) grid.classList.remove('solo');
