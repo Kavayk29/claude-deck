@@ -123,7 +123,7 @@ events.onerror = () => {
 };
 $('say').onsubmit = (e) => { e.preventDefault(); const text = $('text').value.trim(); if (text) post('/api/ask', { text }); $('text').value = ''; };
 $('mic').onclick = () => post('/api/mic', { on: !state.mic });
-$('stop').onclick = () => post(state.mode === 'speaking' ? '/api/hush' : '/api/halt');
+$('stop').onclick = () => post('/api/halt');
 $('updates').onchange = (e) => post('/api/set', { key: 'updates', value: e.target.checked });
 for (const key of ['voice', 'model', 'speed']) {
   $(key).onchange = (e) => { post('/api/set', { key, value: key === 'speed' ? Number(e.target.value) : e.target.value }); e.target.blur(); };

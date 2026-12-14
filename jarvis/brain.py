@@ -103,4 +103,5 @@ class Brain:
             try:
                 proc.wait(5)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                # also ends commands it started, which would otherwise keep running
+                subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

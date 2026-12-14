@@ -353,8 +353,8 @@ function drawSessions() {
   const list = data.sessions.filter((s) => `${s.title} ${s.cwd}`.toLowerCase().includes(q));
   const groups = [
     ['On this deck', list.filter((s) => s.terminal), (s) => LABELS[data.terminals.find((t) => t.id === s.terminal)?.status] || ''],
-    ['Open in other windows', list.filter((s) => s.elsewhere), (s) => LABELS[s.elsewhere] || s.elsewhere],
-    ['Recent', list.filter((s) => !s.terminal && !s.elsewhere).slice(0, 100), (s) => ago(s.updatedAt)],
+    ['Open in other windows', list.filter((s) => s.elsewhere && s.title !== 'Jarvis'), (s) => LABELS[s.elsewhere] || s.elsewhere],
+    ['Recent', list.filter((s) => !s.terminal && !s.elsewhere && s.title !== 'Jarvis').slice(0, 100), (s) => ago(s.updatedAt)],
   ].filter(([, items]) => items.length);
   const rows = groups.map(([name, items, note]) => [name, items.map((s) => [s, `${folder(s.cwd)}, ${note(s)}`, s.elsewhere || data.terminals.find((t) => t.id === s.terminal)?.status])]);
   const key = JSON.stringify(rows.map(([n, items]) => [n, items.map(([s, note, status]) => [s.id, s.title, note, status])]));

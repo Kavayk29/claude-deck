@@ -50,6 +50,21 @@ def claude_sessions(own=None):
     return sorted(found, key=lambda s: s['name'].lower())
 
 
+def news(known, now, clock):
+    """What to tell the user about sessions. `known` remembers each status and when it began."""
+    texts = []
+    for s in now:
+        old, began = known.get(s['id'], (None, clock))
+        if old == s['status']:
+            continue
+        known[s['id']] = (s['status'], clock)
+        if old and s['status'] == 'waiting':
+            texts.append(f"Sir, {s['name']} needs you.")
+        elif old == 'busy' and s['status'] == 'idle' and clock - began > 30:
+            texts.append(f"Sir, {s['name']} has finished.")
+    return texts
+
+
 def pick(answer, options):
     """Matches a spoken or typed answer to one of the options, or returns it unchanged."""
     words = set(re.findall(r'\w+', answer.lower()))
@@ -77,6 +92,7 @@ class Jarvis:
         self.lock = threading.RLock()
         self.watchers, self.speech = [], queue.Queue()
         self.speaking = self.listening = self.thinking = self.halted = False
+        self.spoke_at = 0
         self.approval = self.question = None  # what the agent is waiting for
         self.sessions, self.problem, self.retried = [], '', False
         self.mouth = Mouth()
@@ -129,7 +145,7 @@ class Jarvis:
                 except Exception as error:
                     self.problem = f'I could not speak: {error}'
                 time.sleep(0.3)  # let the echo fade before listening again
-                self.speaking = False
+                self.speaking, self.spoke_at = False, time.time()
                 self.changed()
             if listen_after and self.ears.on and self.speech.empty():
                 threading.Thread(target=self.listen, args=(0, 7), daemon=True).start()
@@ -147,8 +163,9 @@ class Jarvis:
         self.changed(save=True)
 
     def woken(self, seconds):
-        if not self.speaking and not self.listening:
-            threading.Thread(target=self.listen, args=(seconds + 1.5, 7), daemon=True).start()
+        quiet = time.time() - self.spoke_at
+        if not self.speaking and not self.listening and quiet > 1.5:  # never take its own voice for the user's
+            threading.Thread(target=self.listen, args=(min(seconds + 1.5, quiet), 7), daemon=True).start()
 
     def listen(self, back, wait):
         """Hears one request. With back > 0 it must contain the name, which filters out false alarms."""
@@ -230,7 +247,11 @@ class Jarvis:
 
     def halt(self):
         self.hush()
-        self.halted = self.thinking  # stay quiet until the stopped work has ended
+        if not self.thinking:
+            return
+        self.halted = True  # stay quiet until the stopped work has ended
+        for waiting in filter(None, (self.approval, self.question)):
+            self.brain.answer(waiting['id'], {'behavior': 'deny', 'message': 'The user pressed Stop.'})
         self.brain.interrupt()
         self.thinking, self.approval, self.question = False, None, None
         self.note('event', 'Stopped')
@@ -284,26 +305,19 @@ class Jarvis:
         title = str(request.get('description') or data.get('description') or f"Use {request.get('display_name') or request['tool_name']}")
         detail = data.get('command') or json.dumps(data, indent=2, ensure_ascii=False)
         self.approval = {'id': request_id, 'title': title, 'detail': detail, 'input': data, 'reason': request.get('decision_reason') or ''}
-        self.note('event', f'Needs your click: {title}')
         self.say(f'Sir, I need your approval on the screen. {title[:150]}')
+        self.note('event', f'Needs your click: {title}')
 
     # --- updates about other sessions
 
     def _watch_sessions(self):
-        before, since = {}, {}
+        known = {}
         while True:
             now = claude_sessions(self.brain.session_id)
-            for s in now:
-                old = before.get(s['id'])
-                if old != s['status']:
-                    worked = time.time() - since.get(s['id'], time.time())
-                    since[s['id']] = time.time()
-                    text = (f"Sir, {s['name']} needs you." if s['status'] == 'waiting'
-                            else f"Sir, {s['name']} has finished." if old == 'busy' and s['status'] == 'idle' and worked > 30 else '')
-                    if old and text and self.settings['updates']:
-                        self.note('jarvis', text)
-                        self.say(text)
-            before = {s['id']: s['status'] for s in now}
+            for text in news(known, now, time.time()):
+                if self.settings['updates']:
+                    self.note('jarvis', text)
+                    self.say(text)
             if now != self.sessions:
                 self.sessions = now
                 self.changed()
@@ -390,7 +404,6 @@ class Page(BaseHTTPRequestHandler):
                 '/api/ask': lambda: data['text'].strip() and app.request(data['text'].strip()),
                 '/api/decide': lambda: app.decide(data['id'], data['allow'] is True),
                 '/api/mic': lambda: app.microphone(data['on'] is True),
-                '/api/hush': app.hush,
                 '/api/halt': app.halt,
                 '/api/set': lambda: app.set(data['key'], data['value']),
                 '/api/quit': app.quit,

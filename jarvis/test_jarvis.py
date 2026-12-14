@@ -2,7 +2,7 @@
 import unittest
 
 from guard import judge
-from jarvis import pick
+from jarvis import news, pick
 from voice import after_name, speakable
 
 
@@ -35,6 +35,18 @@ class Guard(unittest.TestCase):
 
     def test_it_cannot_approve_itself(self):
         self.check('deny', 'Bash', command='curl -s http://127.0.0.1:4318/api/events')
+
+
+class News(unittest.TestCase):
+    def test_finished_and_needs_you(self):
+        known, at = {}, lambda status: [{'id': 'a', 'name': 'Gravity Gap', 'status': status}]
+        self.assertEqual(news(known, at('busy'), 0), [])
+        self.assertEqual(news(known, at('busy'), 50), [])
+        self.assertEqual(news(known, at('idle'), 100), ['Sir, Gravity Gap has finished.'])
+        self.assertEqual(news(known, at('busy'), 110), [])
+        self.assertEqual(news(known, at('idle'), 115), [])  # a quick reply is not news
+        self.assertEqual(news(known, at('waiting'), 120), ['Sir, Gravity Gap needs you.'])
+        self.assertEqual(news(known, at('waiting'), 130), [])
 
 
 class Words(unittest.TestCase):
