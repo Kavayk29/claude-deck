@@ -1,0 +1,40 @@
+# Claude Deck
+
+All your Claude Code sessions and terminals on one screen.
+
+## Start
+
+Double-click `Claude Deck.cmd`, or run `npm install` once and then `npm start`.
+It opens http://127.0.0.1:4317. Keep the Claude Deck window open: closing it ends every terminal in the deck.
+Conversations are saved by Claude Code, so you can resume them afterwards.
+
+Needs Node.js 20 or newer and Claude Code.
+
+## Use
+
+- **New Claude / New terminal** opens one in the folder you typed.
+- **Recent** lists saved sessions. Click one to resume it.
+- **Open in other windows** lists sessions running outside the deck. An idle one can be moved here, which ends
+  Claude in the other window and resumes the conversation in the deck. You can also open a separate copy.
+- An amber border means Claude finished or needs an answer.
+- Reloading the page keeps every terminal running.
+
+| Key | Action |
+| --- | --- |
+| Alt+1 to Alt+9 | Go to that terminal |
+| Alt+0 | Maximize or restore the current terminal |
+| Shift+Enter | New line in Claude |
+| Ctrl+C with text selected | Copy |
+| Ctrl+V | Paste |
+
+## Safety
+
+The server only listens on this computer and rejects requests from other websites. It has no login, so do not
+expose the port to a network: anyone who reaches it can run commands as you.
+
+Session names and status come from files Claude Code keeps in `~/.claude`. Their format is internal to Claude Code
+and an update could change it.
+
+## Develop
+
+`npm test` runs the tests. Set `PORT` to use another port.

@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+  --bg: #11161a; --panel: #182026; --raised: #222c33; --line: #2e3a42;
+  --text: #e4eaed; --muted: #94a3ac; --accent: #62c3b0; --wait: #f0b45b; --bad: #ef8377;
+  font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { display: flex; height: 100vh; background: var(--bg); color: var(--text); overflow: hidden; }
+button, input, select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #0c1a17; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+aside { width: 290px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 14px 12px 0; background: var(--panel); border-right: 1px solid var(--line); }
+body.compact aside { display: none; }
+h1 { font-size: 17px; font-weight: 650; }
+#new { display: grid; gap: 6px; }
+#new label { color: var(--muted); font-size: 12px; }
+#new input, #search { width: 100%; }
+#new .row button { flex: 1; white-space: nowrap; }
+#sessions { overflow-y: auto; flex: 1; margin: 0 -6px; padding: 0 0 12px; }
+#sessions h2 { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 8px 4px; }
+.session { display: block; width: 100%; text-align: left; background: none; border-color: transparent; padding: 6px 8px; }
+.session:hover { background: var(--raised); border-color: transparent; }
+.session b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+#summary { flex: 1; color: var(--muted); }
+header label { color: var(--muted); }
+header select { padding: 4px 6px; color: var(--text); }
+#grid { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 0 8px 8px; grid-auto-rows: minmax(240px, 1fr); overflow-y: auto; }
+#empty { position: absolute; inset: 0 0 0 290px; display: grid; place-content: center; text-align: center; gap: 6px; pointer-events: none; }
+body.compact #empty { left: 0; }
+#empty h2 { font-size: 20px; } #empty p { color: var(--muted); }
+
+.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0c1013; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.tile:focus-within { border-color: var(--accent); }
+.tile.attention { border-color: var(--wait); }
+#grid.solo .tile:not(.max) { display: none; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--panel); }
+.attention .bar { background: #3a2f1c; }
+.bar b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .where { flex: 1; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.status[data-s=busy] { color: var(--accent); }
+.status[data-s=waiting], .attention .status { color: var(--wait); }
+.status[data-s=ended] { color: var(--bad); }
+.bar button { background: none; border-color: transparent; padding: 2px 8px; color: var(--muted); }
+.bar button:hover { color: var(--text); background: var(--raised); }
+.screen { flex: 1; min-height: 0; padding: 6px 0 0 8px; overflow: hidden; }
+
+dialog { margin: auto; width: min(440px, 90vw); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
+dialog::backdrop { background: #0009; }
+dialog h2 { font-size: 17px; margin-bottom: 8px; }
+dialog p { color: var(--muted); margin-bottom: 18px; }
+dialog .row { justify-content: flex-end; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--bad); border-radius: 6px; padding: 10px 16px; max-width: 80vw; }
+@media (max-width: 800px) { aside { width: 220px; } #empty { left: 220px; } #grid { grid-template-columns: 1fr !important; } }

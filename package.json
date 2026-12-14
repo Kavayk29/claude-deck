@@ -1,0 +1,21 @@
+{
+  "name": "claude-deck",
+  "version": "0.1.0",
+  "description": "Run and manage all your Claude Code sessions on one screen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js --open",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.23.2"
+  }
+}

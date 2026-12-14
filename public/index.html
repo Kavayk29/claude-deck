@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Deck</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/xterm.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside>
+  <h1>Claude Deck</h1>
+  <form id="new">
+    <label for="cwd">Folder</label>
+    <input id="cwd" list="folders" spellcheck="false" autocomplete="off">
+    <datalist id="folders"></datalist>
+    <div class="row">
+      <button class="primary" value="claude">New Claude</button>
+      <button value="shell">New terminal</button>
+    </div>
+  </form>
+  <input id="search" type="search" placeholder="Search sessions" aria-label="Search sessions">
+  <nav id="sessions" aria-label="Sessions"></nav>
+</aside>
+<main>
+  <header>
+    <button id="toggle" aria-label="Show or hide the session list">☰</button>
+    <p id="summary" role="status"></p>
+    <label>Columns
+      <select id="columns"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
+    </label>
+  </header>
+  <section id="grid" aria-label="Open terminals"></section>
+  <div id="empty">
+    <h2>Nothing open yet</h2>
+    <p>Pick a session on the left to resume it here, or start a new one.</p>
+  </div>
+</main>
+<dialog id="dialog">
+  <form method="dialog">
+    <h2></h2><p></p>
+    <div class="row"></div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="/xterm.js"></script>
+<script src="/fit.js"></script>
+<script src="/links.js"></script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

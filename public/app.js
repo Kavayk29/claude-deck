@@ -1,0 +1,249 @@
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const tiles = new Map();
+const grid = $('#grid');
+let data = { terminals: [], sessions: [], home: '' };
+
+const LABELS = { busy: 'Working', idle: 'Ready', waiting: 'Needs you', ended: 'Ended', starting: 'Starting', shell: '' };
+const folder = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+
+async function api(url, body) {
+  const res = await fetch(url, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error);
+  return out;
+}
+
+let toastTimer;
+function toast(message) {
+  $('#toast').textContent = message;
+  $('#toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6000);
+}
+
+function ask(title, text, choices) {
+  const d = $('#dialog');
+  d.querySelector('h2').textContent = title;
+  d.querySelector('p').textContent = text;
+  d.querySelector('.row').replaceChildren(
+    el('button', { value: '', textContent: 'Cancel' }),
+    ...choices.map(([value, label], i) => el('button', { value, textContent: label, className: i === choices.length - 1 ? 'primary' : '' })));
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((done) => d.addEventListener('close', () => done(d.returnValue), { once: true }));
+}
+
+async function start(url, body) {
+  try {
+    const { id } = await api(url, body);
+    await refresh();
+    show(id);
+  } catch (e) { toast(e.message); }
+}
+
+async function pick(s) {
+  if (s.terminal) return show(s.terminal);
+  const base = { kind: 'claude', cwd: s.cwd, sessionId: s.id, title: s.title };
+  if (!s.elsewhere) return start('/api/open', base);
+  const busy = s.elsewhere === 'busy';
+  const choice = await ask('This session is open in another window',
+    busy ? 'It is working right now, so it cannot be moved yet. You can open a separate copy of the conversation here.'
+      : 'Moving it ends Claude in the other window and continues the same conversation here. Anything typed there but not sent is lost.',
+    busy ? [['copy', 'Open a copy']] : [['copy', 'Open a copy'], ['move', 'Move it here']]);
+  if (choice === 'copy') start('/api/open', { ...base, fork: true });
+  if (choice === 'move') start('/api/move', base);
+}
+
+function show(id) {
+  const tile = tiles.get(id);
+  if (!tile) return;
+  if (grid.classList.contains('solo') && !tile.root.classList.contains('max')) maximize(tile);
+  tile.root.scrollIntoView({ block: 'nearest' });
+  tile.term.focus();
+}
+
+function maximize(tile) {
+  const on = !tile.root.classList.contains('max');
+  for (const t of tiles.values()) t.root.classList.remove('max');
+  tile.root.classList.toggle('max', on);
+  grid.classList.toggle('solo', on);
+  layout();
+  tile.term.focus();
+}
+
+function connect(tile) {
+  const ws = new WebSocket(`ws://${location.host}/ws?id=${tile.id}`);
+  tile.ws = ws;
+  ws.onmessage = ({ data: raw }) => {
+    const m = JSON.parse(raw);
+    if (m.t === 'o') tile.term.write(m.d);
+    if (m.t === 'x') tile.term.write(`\r\n\x1b[33mThis terminal has ended (code ${m.code}).\x1b[0m\r\n`);
+    if (m.t === 'replay') {
+      // Replayed output can contain terminal queries; answering them again would type into Claude.
+      tile.replaying = true;
+      tile.term.reset();
+      tile.term.write(m.d, () => { tile.replaying = false; tile.size = ''; fit(tile); });
+    }
+  };
+  ws.onclose = () => { if (tiles.has(tile.id)) setTimeout(() => tiles.has(tile.id) && connect(tile), 1500); };
+}
+
+function send(tile, msg) {
+  if (tile.ws?.readyState === WebSocket.OPEN) tile.ws.send(JSON.stringify(msg));
+}
+
+function fit(tile) {
+  if (!tile.screen.clientWidth || tile.replaying) return;
+  tile.fit.fit();
+  const { cols, rows } = tile.term;
+  if (tile.size === `${cols}x${rows}`) return;
+  tile.size = `${cols}x${rows}`;
+  send(tile, { t: 'r', cols, rows });
+}
+
+function addTile(t) {
+  const title = el('b'), where = el('span', { className: 'where' }), status = el('span', { className: 'status' });
+  const max = el('button', { textContent: '⤢', title: 'Maximize or restore (Alt+0)', ariaLabel: 'Maximize or restore' });
+  const close = el('button', { textContent: '✕', title: 'Close', ariaLabel: 'Close terminal' });
+  const screen = el('div', { className: 'screen' });
+  const root = el('article', { className: 'tile' }, el('div', { className: 'bar' }, title, where, status, max, close), screen);
+  const term = new Terminal({
+    fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: 13, scrollback: 8000, cursorBlink: true,
+    theme: { background: '#0c1013', foreground: '#e4eaed', cursor: '#62c3b0', selectionBackground: '#3b5560' },
+  });
+  const tile = { id: t.id, root, title, where, status, screen, term, fit: new FitAddon.FitAddon() };
+  tiles.set(t.id, tile);
+  grid.append(root);
+  term.loadAddon(tile.fit);
+  term.loadAddon(new WebLinksAddon.WebLinksAddon());
+  term.open(screen);
+  term.onData((d) => { if (!tile.replaying) send(tile, { t: 'i', d }); });
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.altKey && !e.ctrlKey && /^Digit\d$/.test(e.code)) return false;
+    if (e.ctrlKey && !e.altKey && e.code === 'KeyV') return false; // let the browser paste
+    if (e.ctrlKey && !e.altKey && e.code === 'KeyC' && term.hasSelection()) {
+      if (e.type === 'keydown') { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); e.preventDefault(); }
+      return false;
+    }
+    if (e.shiftKey && e.key === 'Enter') {
+      if (e.type === 'keydown') { send(tile, { t: 'i', d: '\x1b\r' }); e.preventDefault(); }
+      return false;
+    }
+    return true;
+  });
+  root.addEventListener('focusin', () => root.classList.remove('attention'));
+  max.onclick = () => maximize(tile);
+  close.onclick = () => closeTile(tile);
+  new ResizeObserver(() => { clearTimeout(tile.timer); tile.timer = setTimeout(() => tiles.has(tile.id) && fit(tile), 80); }).observe(screen);
+  connect(tile);
+}
+
+async function closeTile(tile) {
+  if (tile.state === 'busy' || tile.state === 'waiting') {
+    const ok = await ask('Close this session?', 'Claude is in the middle of something and will be stopped. The conversation stays in the list, so you can resume it later.', [['yes', 'Close it']]);
+    if (!ok) return;
+  }
+  try { await api('/api/close', { id: tile.id }); } catch (e) { return toast(e.message); }
+  refresh();
+}
+
+function removeTile(tile) {
+  tiles.delete(tile.id);
+  tile.ws.close();
+  tile.term.dispose();
+  tile.root.remove();
+  if (tile.root.classList.contains('max')) grid.classList.remove('solo');
+}
+
+function layout() {
+  const n = grid.classList.contains('solo') ? 1 : tiles.size;
+  const chosen = Number($('#columns').value);
+  const auto = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  grid.style.gridTemplateColumns = `repeat(${Math.min(chosen || auto, Math.max(n, 1))}, minmax(0, 1fr))`;
+}
+
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} d ago`;
+}
+
+let drawn = '';
+function drawSessions() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = data.sessions.filter((s) => `${s.title} ${s.cwd}`.toLowerCase().includes(q));
+  const groups = [
+    ['On this deck', list.filter((s) => s.terminal), (s) => LABELS[data.terminals.find((t) => t.id === s.terminal)?.status] || ''],
+    ['Open in other windows', list.filter((s) => s.elsewhere), (s) => LABELS[s.elsewhere] || s.elsewhere],
+    ['Recent', list.filter((s) => !s.terminal && !s.elsewhere).slice(0, 100), (s) => ago(s.updatedAt)],
+  ].filter(([, items]) => items.length);
+  const rows = groups.map(([name, items, note]) => [name, items.map((s) => [s, `${folder(s.cwd)}, ${note(s)}`])]);
+  const key = JSON.stringify(rows.map(([n, items]) => [n, items.map(([s, note]) => [s.id, s.title, note])]));
+  if (key === drawn) return; // keeps keyboard focus and scroll while nothing changed
+  drawn = key;
+  $('#sessions').replaceChildren(...rows.flatMap(([name, items]) => [
+    el('h2', { textContent: name }),
+    ...items.map(([s, note]) => el('button', { className: 'session', title: `${s.title}\n${s.cwd}`, onclick: () => pick(data.sessions.find((x) => x.id === s.id) || s) },
+      el('b', { textContent: s.title }), el('small', { textContent: note }))),
+  ]));
+  if (!rows.length) $('#sessions').append(el('h2', { textContent: q ? 'No sessions match' : 'No saved sessions yet' }));
+}
+
+let lost = false;
+async function refresh() {
+  try { data = await api('/api/state'); } catch {
+    if (!lost) toast('Lost the connection to Claude Deck. Is its window still open?');
+    lost = true;
+    $('#summary').textContent = 'Disconnected';
+    return;
+  }
+  lost = false;
+  for (const tile of [...tiles.values()]) if (!data.terminals.some((t) => t.id === tile.id)) removeTile(tile);
+  for (const t of data.terminals) {
+    if (!tiles.has(t.id)) addTile(t);
+    const tile = tiles.get(t.id);
+    const needsYou = t.status === 'waiting' || (tile.state === 'busy' && t.status === 'idle');
+    if (needsYou && t.status !== tile.state && !(document.hasFocus() && tile.root.contains(document.activeElement))) tile.root.classList.add('attention');
+    if (t.status === 'busy') tile.root.classList.remove('attention');
+    tile.state = t.status;
+    tile.title.textContent = t.title;
+    tile.where.textContent = folder(t.cwd);
+    tile.where.title = t.cwd;
+    tile.status.textContent = LABELS[t.status] ?? t.status;
+    tile.status.dataset.s = t.status;
+  }
+  layout();
+  const working = data.terminals.filter((t) => t.status === 'busy').length;
+  const need = [...tiles.values()].filter((t) => t.root.classList.contains('attention')).length;
+  $('#summary').textContent = tiles.size ? `${tiles.size} open, ${working} working${need ? `, ${need} waiting for you` : ''}` : '';
+  document.title = need ? `(${need}) Claude Deck` : 'Claude Deck';
+  $('#empty').hidden = tiles.size > 0;
+  if (!$('#cwd').value && document.activeElement !== $('#cwd')) $('#cwd').value = data.home;
+  const folders = [...new Set([data.home, ...data.sessions.map((s) => s.cwd)])];
+  if ($('#folders').children.length !== folders.length) $('#folders').replaceChildren(...folders.map((value) => el('option', { value })));
+  drawSessions();
+}
+
+$('#new').onsubmit = (e) => {
+  e.preventDefault();
+  start('/api/open', { kind: e.submitter?.value || 'claude', cwd: $('#cwd').value.trim() });
+};
+$('#search').oninput = drawSessions;
+$('#toggle').onclick = () => document.body.classList.toggle('compact');
+$('#columns').value = localStorage.columns || '0';
+$('#columns').onchange = (e) => { localStorage.columns = e.target.value; layout(); };
+addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || !/^Digit\d$/.test(e.code)) return;
+  e.preventDefault();
+  const n = Number(e.code.slice(5));
+  const list = [...tiles.values()];
+  if (n) { if (list[n - 1]) show(list[n - 1].id); return; }
+  const current = list.find((t) => t.root.contains(document.activeElement));
+  if (current) maximize(current);
+});
+
+await refresh();
+setInterval(refresh, 2000);
