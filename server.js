@@ -41,12 +41,13 @@ function findClaude() {
 const claude = findClaude();
 
 // If the deck itself was started from inside Claude Code, these would make
-// every session in it think it is a nested child.
+// every session in it think it is a nested child. Tool shells also set NO_COLOR,
+// which would turn off themes in every terminal here.
 const NESTED = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_\w+|SESSION_\w+|MESSAGING_\w+|STARTER_\w+|SSE_PORT))$/;
 function cleanEnv() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (NESTED.test(key)) delete env[key];
+    if (NESTED.test(key) || /^(NO_COLOR|FORCE_COLOR)$/i.test(key)) delete env[key];
   }
   return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
 }

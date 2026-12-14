@@ -24,7 +24,7 @@ const get = (headers) => new Promise((done) => http.get(`${base}/api/state`, { h
 const post = (url, body, headers = {}) => fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
 test('server', async (t) => {
-  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT } });
+  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT, NO_COLOR: '1' } });
   t.after(() => child.kill());
   await once(child.stdout, 'data');
 
@@ -62,13 +62,13 @@ test('server', async (t) => {
     await once(blocked, 'error');
     const until = (ws, text) => new Promise((done) => { let all = ''; ws.on('message', (m) => { all += JSON.parse(m).d ?? ''; if (all.includes(text)) done(); }); });
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?id=${id}`, { origin: base });
-    const seen = until(ws, 'deck-42');
+    const seen = until(ws, 'deck-42-end');
     await once(ws, 'open');
-    ws.send(JSON.stringify({ t: 'i', d: 'echo "deck-$(40+2)"\r' }));
+    ws.send(JSON.stringify({ t: 'i', d: 'echo "deck-$(40+2)$env:NO_COLOR-end"\r' }));
     await seen;
     ws.close();
     const again = new WebSocket(`ws://127.0.0.1:${PORT}/ws?id=${id}`, { origin: base });
-    await until(again, 'deck-42');
+    await until(again, 'deck-42-end');
     await post('/api/close', { id });
     const { terminals } = await (await fetch(`${base}/api/state`)).json();
     assert.equal(terminals.length, 0);
