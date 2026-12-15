@@ -3,8 +3,15 @@
   "version": "0.1.0",
   "description": "Run and manage all your Claude Code sessions on one screen",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kavayk29/claude-deck.git"
+  },
   "type": "module",
   "scripts": {
+    "setup": "node setup.js",
+    "setup-voice": "node setup.js --voice-only",
     "start": "node launch.js",
     "dev": "node server.js",
     "test": "node --test"
@@ -18,5 +25,8 @@
     "@xterm/xterm": "^6.0.0",
     "node-pty": "^1.1.0",
     "ws": "^8.23.2"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
   }
 }

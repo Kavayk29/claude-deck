@@ -181,7 +181,7 @@ let voice = null;
 function transcriber() {
   if (voice) return voice;
   const python = path.join(VOICE, '.venv', WIN ? 'Scripts/python.exe' : 'bin/python');
-  if (!fs.existsSync(python)) throw new UserError('Voice input is not set up. See "Voice input" in README.md.');
+  if (!fs.existsSync(python)) throw new UserError('Voice input is not set up. Run: npm run setup-voice');
   const proc = spawn(python, ['-I', path.join(VOICE, 'transcribe.py')], { cwd: VOICE, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = [];
   let out = '';
