@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import pty from 'node-pty';
@@ -160,6 +160,8 @@ const server = http.createServer(async (req, res) => {
       if (!file) return json(404, { error: 'Not found' });
       return res.writeHead(200, { 'content-type': `${file[1]}; charset=utf-8` }).end(fs.readFileSync(path.join(ROOT, file[0])));
     }
+    // Raw audio. Its content type also needs a preflight, so other websites cannot send it.
+    if (req.method === 'POST' && req.url === '/api/voice' && req.headers['content-type'] === 'application/octet-stream') return json(200, await hear(req));
     const action = req.method === 'POST' && Object.hasOwn(actions, req.url) && actions[req.url];
     if (!action) return json(404, { error: 'Not found' });
     // A JSON content type cannot be sent cross-site without a preflight.
@@ -172,6 +174,42 @@ const server = http.createServer(async (req, res) => {
     json(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : 'Something went wrong. Details are in deck.log.' });
   }
 });
+
+// Speech to text, done on this PC by voice/transcribe.py. Started on first use.
+const VOICE = path.join(ROOT, 'voice');
+let voice = null;
+function transcriber() {
+  if (voice) return voice;
+  const python = path.join(VOICE, '.venv', WIN ? 'Scripts/python.exe' : 'bin/python');
+  if (!fs.existsSync(python)) throw new UserError('Voice input is not set up. See "Voice input" in README.md.');
+  const proc = spawn(python, ['-I', path.join(VOICE, 'transcribe.py')], { cwd: VOICE, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const waiting = [];
+  let out = '';
+  proc.stderr.on('data', (d) => console.error(`voice: ${d}`.trim()));
+  proc.stdout.on('data', (d) => {
+    out += d;
+    for (let i; (i = out.indexOf('\n')) >= 0; out = out.slice(i + 1)) {
+      const msg = JSON.parse(out.slice(0, i));
+      if (!msg.ready) waiting.shift()?.(msg);
+    }
+  });
+  proc.on('exit', () => { voice = null; for (const done of waiting.splice(0)) done({ error: 'Voice input stopped. Try again.' }); });
+  proc.stdin.on('error', () => {});
+  voice = { proc, ask: (pcm) => new Promise((done) => { waiting.push(done); proc.stdin.write(`${pcm.toString('base64')}\n`); }) };
+  return voice;
+}
+
+async function hear(req) {
+  const parts = [];
+  let size = 0;
+  for await (const chunk of req) {
+    if ((size += chunk.length) > 4_000_000) throw new UserError('That was too long. Speak for under two minutes at a time.');
+    parts.push(chunk);
+  }
+  const answer = await transcriber().ask(Buffer.concat(parts));
+  if (answer.error) throw new UserError(answer.error);
+  return { text: answer.text };
+}
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
@@ -196,6 +234,7 @@ server.on('upgrade', (req, socket, head) => {
 
 function quit() {
   for (const id of [...terminals.keys()]) closeTerminal(id);
+  voice?.proc.kill();
   setTimeout(() => process.exit(0), 500);
 }
 

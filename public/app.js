@@ -175,10 +175,11 @@ function addTile(t) {
   const title = el('b'), where = el('span', { className: 'where' }), status = el('span', { className: 'status' });
   const max = el('button', { textContent: '⤢', title: 'Maximize or restore (Alt+0)', ariaLabel: 'Maximize or restore' });
   const close = el('button', { textContent: '✕', title: 'Close', ariaLabel: 'Close terminal' });
+  const mic = el('button', { className: 'mic', textContent: '🎤', title: 'Speak instead of typing (Alt+M)', ariaLabel: 'Speak instead of typing' });
   const screen = el('div', { className: 'screen' });
-  const root = el('article', { className: 'tile' }, el('div', { className: 'bar' }, title, where, status, max, close), screen);
+  const root = el('article', { className: 'tile' }, el('div', { className: 'bar' }, title, where, status, mic, max, close), screen);
   const term = new Terminal(TERM_OPTIONS);
-  const tile = { id: t.id, root, title, where, status, screen, term, fit: new FitAddon.FitAddon() };
+  const tile = { id: t.id, root, title, where, status, screen, term, mic, fit: new FitAddon.FitAddon() };
   tiles.set(t.id, tile);
   grid.append(root);
   term.loadAddon(tile.fit);
@@ -187,6 +188,10 @@ function addTile(t) {
   term.onData((d) => { if (!tile.replaying) send(tile, { t: 'i', d }); });
   term.attachCustomKeyEventHandler((e) => {
     if (e.altKey && !e.ctrlKey && /^Digit\d$/.test(e.code)) return false;
+    if (e.altKey && !e.ctrlKey && e.code === 'KeyM') {
+      if (e.type === 'keydown') { dictate(tile); e.preventDefault(); }
+      return false;
+    }
     if (e.ctrlKey && !e.altKey && e.code === 'KeyV') return false; // let the browser paste
     if (e.ctrlKey && !e.altKey && e.code === 'KeyC' && term.hasSelection()) {
       if (e.type === 'keydown') { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); e.preventDefault(); }
@@ -202,10 +207,69 @@ function addTile(t) {
     root.classList.remove('attention');
     status.textContent = LABELS[tile.state] ?? tile.state ?? '';
   });
+  mic.onclick = () => dictate(tile);
   max.onclick = () => maximize(tile);
   close.onclick = () => closeTile(tile);
   new ResizeObserver(() => fitSoon(tile)).observe(screen);
   connect(tile);
+}
+
+// Voice input: records in the browser until you pause, then the deck turns it into text on this PC
+// and types it into the terminal. Enter is pressed too only if "Send after speaking" is ticked.
+let recording = null;
+
+async function dictate(tile) {
+  if (recording) return recording.stop(recording.tile === tile);
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    return toast('The browser could not use the microphone. Click the icon at the right of the address bar to allow it.');
+  }
+  const audio = new AudioContext({ sampleRate: 16000 });
+  audio.resume(); // a keyboard shortcut may not count as a click for the browser's sound rules
+  const source = audio.createMediaStreamSource(stream);
+  const node = audio.createScriptProcessor(2048, 1, 1);
+  const chunks = [];
+  const began = performance.now();
+  let noise = 0.004, heard = 0, quietSince = performance.now();
+  const me = recording = { tile };
+  const finish = () => { node.disconnect(); source.disconnect(); stream.getTracks().forEach((t) => t.stop()); audio.close(); };
+  me.stop = async (keep = true) => {
+    if (recording !== me) return;
+    recording = null;
+    finish();
+    tile.mic.classList.remove('on');
+    if (!keep || !heard) return tile.term.focus();
+    tile.mic.classList.add('busy');
+    try {
+      const pcm = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const c of chunks) for (const v of c) pcm[at++] = Math.max(-1, Math.min(1, v)) * 32767;
+      const r = await fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: pcm.buffer });
+      const { text, error } = await r.json();
+      if (error) throw new Error(error);
+      if (!text) toast('I did not catch any words. Try again a little closer to the microphone.');
+      else send(tile, { t: 'i', d: text + (localStorage.voiceSend === '1' ? '\r' : '') });
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      tile.mic.classList.remove('busy');
+      tile.term.focus();
+    }
+  };
+  node.onaudioprocess = (e) => {
+    const samples = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(samples);
+    const level = Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length);
+    const now = performance.now();
+    if (level > Math.max(0.012, noise * 3)) { heard++; quietSince = now; } else noise = noise * 0.95 + level * 0.05;
+    // Stop after a 1.5 s pause, or 8 s of nothing, or 2 minutes.
+    if ((heard && now - quietSince > 1500) || (!heard && now - began > 8000) || now - began > 120000) me.stop();
+  };
+  source.connect(node);
+  node.connect(audio.destination);
+  tile.mic.classList.add('on');
 }
 
 async function closeTile(tile) {
@@ -218,6 +282,7 @@ async function closeTile(tile) {
 }
 
 function removeTile(tile) {
+  if (recording?.tile === tile) recording.stop(false);
   tiles.delete(tile.id);
   tile.ws.close();
   dropPreview(tile.preview);
@@ -408,11 +473,8 @@ $('#new').onsubmit = (e) => {
   e.preventDefault();
   start('/api/open', { kind: e.submitter?.value || 'claude', cwd: $('#cwd').value.trim() });
 };
-$('#jarvis').onclick = async () => {
-  const url = 'http://127.0.0.1:4318';
-  try { await fetch(`${url}/api/ping`, { mode: 'no-cors' }); } catch { return toast('Jarvis is not running. Start it with the Jarvis shortcut on your desktop.'); }
-  open(url, 'jarvis');
-};
+$('#voiceSend').checked = localStorage.voiceSend === '1';
+$('#voiceSend').onchange = (e) => { localStorage.voiceSend = e.target.checked ? '1' : '0'; };
 $('#quit').onclick = async () => {
   const ok = await ask('Quit Claude Deck?', 'This stops every terminal in the deck. Your Claude conversations stay saved. Closing only the browser tab keeps everything running.', [['yes', 'Quit deck']]);
   if (!ok) return;

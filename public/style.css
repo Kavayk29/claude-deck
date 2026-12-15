@@ -57,6 +57,9 @@ body.compact #empty { left: 0; }
 .bar .status:empty { display: none; }
 .tile[data-s=starting] .status { color: var(--text); }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--state); }
+.bar .mic.on { background: var(--bad); color: #0b1114; border-radius: 4px; animation: pulse 1s infinite alternate; }
+.bar .mic.busy { opacity: .5; cursor: progress; }
+@keyframes pulse { to { opacity: .6; } }
 .bar button { background: none; border-color: transparent; padding: 2px 8px; color: #b9c5cb; }
 .bar button:hover { color: var(--text); background: var(--raised); }
 .screen { flex: 1; min-height: 0; position: relative; padding: 6px 0 0 8px; overflow: hidden; }

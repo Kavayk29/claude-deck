@@ -30,25 +30,15 @@ Needs Node.js 20 or newer and Claude Code.
 | Ctrl+C with text selected | Copy |
 | Ctrl+V | Paste |
 
-## Jarvis
+## Voice input
 
-A voice assistant in `jarvis/`: one Claude agent that watches your sessions and works on this PC (Windows only).
-Say "Hey Jarvis" and your request, or type on its page at http://127.0.0.1:4318.
+Click 🎤 on a terminal (or press Alt+M in it) and speak. It stops when you pause, turns your speech into text on this
+PC and types it into that terminal. Tick **Send after speaking** to press Enter as well; otherwise check the text and
+press Enter yourself. The audio is never saved or sent anywhere. English only.
 
-Setup: in `jarvis/`, run `py -3.11 -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt`.
-Start: `.venv\Scripts\pythonw.exe jarvis.py --open`. The first request downloads the speech model (about 480 MB).
-
-- The name is heard by Windows' offline recognizer and speech becomes text with faster-whisper on this PC. Audio is
-  never saved or sent. After "Hey Jarvis", the text of the request goes to Claude.
-- After each answer it listens for 8 more seconds, so you can carry on without saying the name. "Thank you" or silence
-  ends the conversation. While it listens, anyone speaking nearby can be taken for you. This can be turned off.
-- Speech recognition uses an NVIDIA card if a Python on this PC has PyTorch with CUDA 12 (or set `JARVIS_CUDA` to the
-  folder with `cublas64_12.dll`), and the processor otherwise.
-- It runs `claude -p` in auto mode with your own login, so requests count towards your Claude limit. Spoken updates
-  about sessions do not use Claude.
-- `guard.py` makes deleting, sending, installing and changing settings wait for a click on the page. It recognizes
-  known commands and tools; it is not a sandbox, and Claude Code's auto mode checks the rest.
-- The conversation and settings are kept in `jarvis/data/`. Tests: `.venv\Scripts\python -m unittest` in `jarvis/`.
+Setup, once: in `voice/`, run `py -3.11 -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt`. The first
+use downloads the speech model (about 480 MB). It uses an NVIDIA card if a Python on this PC has PyTorch with CUDA 12
+(or set `VOICE_CUDA` to the folder with `cublas64_12.dll`), and the processor otherwise.
 
 ## Safety
 
