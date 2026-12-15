@@ -101,5 +101,5 @@ if (!voiceOnly) {
 }
 if (withVoice) voice();
 
-console.log(`\nDone. Start the deck with ${WIN ? 'the "Claude Deck" shortcut on your desktop, or ' : ''}npm start`);
+if (!voiceOnly) console.log(`\nDone. Start the deck with ${WIN ? 'the "Claude Deck" shortcut on your desktop, or ' : ''}npm start`);
 if (!withVoice) console.log('For voice input as well, run: npm run setup-voice');
