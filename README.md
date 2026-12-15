@@ -32,9 +32,11 @@ Needs Node.js 20 or newer and Claude Code.
 
 ## Voice input
 
-Click 🎤 on a terminal (or press Alt+M in it) and speak. It stops when you pause, turns your speech into text on this
-PC and types it into that terminal. Tick **Send after speaking** to press Enter as well; otherwise check the text and
-press Enter yourself. The audio is never saved or sent anywhere. English only.
+Click 🎤 on a terminal (or press Alt+M in it) and speak. Your words are typed as you speak and corrected as more is
+heard. Nothing is sent until you say **"send"** (also at the end of a sentence: "...and fix the bug, send").
+Say **"stop"** to stop listening and keep the text, **"cancel"** to remove it, or **"scratch that"** to remove the last
+sentence. Clicking 🎤 again also stops it, and it stops by itself after 30 seconds of silence. The audio is never saved
+or sent anywhere. English only. The first use after the deck starts takes a few seconds longer while the model loads.
 
 Setup, once: in `voice/`, run `py -3.11 -m venv .venv` and `.venv\Scripts\pip install -r requirements.txt`. The first
 use downloads the speech model (about 480 MB). It uses an NVIDIA card if a Python on this PC has PyTorch with CUDA 12

@@ -175,7 +175,7 @@ function addTile(t) {
   const title = el('b'), where = el('span', { className: 'where' }), status = el('span', { className: 'status' });
   const max = el('button', { textContent: '⤢', title: 'Maximize or restore (Alt+0)', ariaLabel: 'Maximize or restore' });
   const close = el('button', { textContent: '✕', title: 'Close', ariaLabel: 'Close terminal' });
-  const mic = el('button', { className: 'mic', textContent: '🎤', title: 'Speak instead of typing (Alt+M)', ariaLabel: 'Speak instead of typing' });
+  const mic = el('button', { className: 'mic', textContent: '🎤', title: 'Speak instead of typing (Alt+M). Say "send" to send.', ariaLabel: 'Speak instead of typing' });
   const screen = el('div', { className: 'screen' });
   const root = el('article', { className: 'tile' }, el('div', { className: 'bar' }, title, where, status, mic, max, close), screen);
   const term = new Terminal(TERM_OPTIONS);
@@ -214,12 +214,27 @@ function addTile(t) {
   connect(tile);
 }
 
-// Voice input: records in the browser until you pause, then the deck turns it into text on this PC
-// and types it into the terminal. Enter is pressed too only if "Send after speaking" is ticked.
+// Voice input. Words are typed into the terminal as you speak and corrected as more is heard; nothing is sent
+// until you say "send". "Stop" stops listening and keeps the text, "cancel" removes it, "scratch that" removes
+// the last sentence. Speech becomes text on this PC (voice/transcribe.py).
+const PAUSE = 700;          // ms of quiet that ends a sentence
+const UPDATE = 600;         // ms between live guesses while you speak
+const GIVE_UP = 30000;      // ms of silence before it stops listening by itself
 let recording = null;
 
+const COMMAND = /^\W*(?:(send|send it|send that|send message)|(stop|stop listening|that's all)|(cancel|cancel that|clear|clear all)|(scratch that|delete that|undo|undo that))\W*$/i;
+const ENDING = /^(.*?)[\s,.!?]+(send it|send that|send)\W*$/i;
+
+function transcribe(chunks) {
+  const pcm = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) for (const v of c) pcm[at++] = Math.max(-1, Math.min(1, v)) * 32767;
+  return fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: pcm.buffer })
+    .then((r) => r.json()).then(({ text, error }) => { if (error) throw new Error(error); return text || ''; });
+}
+
 async function dictate(tile) {
-  if (recording) return recording.stop(recording.tile === tile);
+  if (recording) return recording.stop();
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -230,46 +245,96 @@ async function dictate(tile) {
   audio.resume(); // a keyboard shortcut may not count as a click for the browser's sound rules
   const source = audio.createMediaStreamSource(stream);
   const node = audio.createScriptProcessor(2048, 1, 1);
-  const chunks = [];
-  const began = performance.now();
-  let noise = 0.004, heard = 0, quietSince = performance.now();
   const me = recording = { tile };
-  const finish = () => { node.disconnect(); source.disconnect(); stream.getTracks().forEach((t) => t.stop()); audio.close(); };
-  me.stop = async (keep = true) => {
+  let noise = 0.004, phrase = [], talking = false, lastSound = performance.now();
+  let shown = '';            // the live guess for the current sentence, as typed in the terminal
+  const typed = [];          // finished sentences typed so far, for "scratch that" and "cancel"
+  let work = Promise.resolve(), pending = 0, phraseNo = 0, guessing = false, ended = false;
+
+  const erase = (text) => { if (text) send(tile, { t: 'i', d: '\x7f'.repeat([...text].length) }); };
+  const show = (text) => {
+    // only rewrite what changed, so the line does not flicker
+    let same = 0;
+    const a = [...shown], b = [...text];
+    while (same < a.length && same < b.length && a[same] === b[same]) same++;
+    erase(a.slice(same).join(''));
+    if (b.length > same) send(tile, { t: 'i', d: b.slice(same).join('') });
+    shown = text;
+  };
+  const say = (text) => { tile.mic.title = text; };
+
+  const finishPhrase = (chunks) => {
+    phraseNo++;  // late live guesses for this sentence are dropped
+    pending++;
+    work = work.then(async () => {
+      let text = (await transcribe(chunks).catch((e) => { toast(e.message); return ''; })).trim();
+      const command = text.match(COMMAND);
+      const ending = !command && text.match(ENDING);
+      if (ending) text = ending[1];
+      if (command) {
+        show('');
+        if (command[1]) { me.stop(); send(tile, { t: 'i', d: '\r' }); }
+        else if (command[2]) me.stop();
+        else if (command[3]) { erase(typed.splice(0).join('')); me.stop(); }
+        else if (command[4]) erase(typed.pop() || '');
+        return;
+      }
+      const words = text ? `${text} ` : '';
+      show(words);
+      if (words) typed.push(words);
+      shown = '';
+      if (ending) { me.stop(); send(tile, { t: 'i', d: '\r' }); }
+    }).finally(() => { pending--; });
+  };
+
+  const guess = (chunks) => {
+    if (guessing || pending) return;  // wait until the sentence before is typed
+    guessing = true;
+    const no = phraseNo;
+    transcribe(chunks).then((text) => {
+      if (!ended && no === phraseNo && !pending && !COMMAND.test(text) && !ENDING.test(text)) show(text.trim());
+    }, () => {}).finally(() => { guessing = false; });
+  };
+
+  me.stop = () => {
     if (recording !== me) return;
     recording = null;
-    finish();
+    node.disconnect(); source.disconnect(); stream.getTracks().forEach((t) => t.stop()); audio.close();
+    if (talking && phrase.length && !ended) { ended = true; finishPhrase(phrase); }
+    ended = true;
     tile.mic.classList.remove('on');
-    if (!keep || !heard) return tile.term.focus();
-    tile.mic.classList.add('busy');
-    try {
-      const pcm = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
-      let at = 0;
-      for (const c of chunks) for (const v of c) pcm[at++] = Math.max(-1, Math.min(1, v)) * 32767;
-      const r = await fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: pcm.buffer });
-      const { text, error } = await r.json();
-      if (error) throw new Error(error);
-      if (!text) toast('I did not catch any words. Try again a little closer to the microphone.');
-      else send(tile, { t: 'i', d: text + (localStorage.voiceSend === '1' ? '\r' : '') });
-    } catch (e) {
-      toast(e.message);
-    } finally {
-      tile.mic.classList.remove('busy');
-      tile.term.focus();
-    }
+    tile.mic.title = 'Speak instead of typing (Alt+M). Say "send" to send.';
+    tile.term.focus();
   };
+
+  let sinceGuess = 0;
   node.onaudioprocess = (e) => {
+    if (recording !== me) return;
     const samples = new Float32Array(e.inputBuffer.getChannelData(0));
-    chunks.push(samples);
     const level = Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length);
     const now = performance.now();
-    if (level > Math.max(0.012, noise * 3)) { heard++; quietSince = now; } else noise = noise * 0.95 + level * 0.05;
-    // Stop after a 1.5 s pause, or 8 s of nothing, or 2 minutes.
-    if ((heard && now - quietSince > 1500) || (!heard && now - began > 8000) || now - began > 120000) me.stop();
+    const loud = level > Math.max(0.012, noise * 3);
+    if (loud) { talking = true; lastSound = now; } else noise = noise * 0.95 + level * 0.05;
+    if (talking) {
+      phrase.push(samples);
+      sinceGuess += samples.length / 16;
+      if (now - lastSound > PAUSE) {               // end of a sentence: type the final version
+        finishPhrase(phrase);
+        phrase = []; talking = false; sinceGuess = 0;
+      } else if (sinceGuess > UPDATE) {            // still talking: show a live guess
+        sinceGuess = 0;
+        guess([...phrase]);
+      }
+    } else {
+      phrase = [samples];                          // keep a moment before the first sound
+      if (now - lastSound > GIVE_UP) me.stop();
+    }
   };
   source.connect(node);
   node.connect(audio.destination);
   tile.mic.classList.add('on');
+  say('Listening. Say "send" to send, "stop" to stop, "cancel" to remove the text.');
+  toast('Listening. Say "send" to send it, "stop" to stop, or "cancel" to remove the text.');
 }
 
 async function closeTile(tile) {
@@ -282,7 +347,7 @@ async function closeTile(tile) {
 }
 
 function removeTile(tile) {
-  if (recording?.tile === tile) recording.stop(false);
+  if (recording?.tile === tile) recording.stop();
   tiles.delete(tile.id);
   tile.ws.close();
   dropPreview(tile.preview);
@@ -473,8 +538,6 @@ $('#new').onsubmit = (e) => {
   e.preventDefault();
   start('/api/open', { kind: e.submitter?.value || 'claude', cwd: $('#cwd').value.trim() });
 };
-$('#voiceSend').checked = localStorage.voiceSend === '1';
-$('#voiceSend').onchange = (e) => { localStorage.voiceSend = e.target.checked ? '1' : '0'; };
 $('#quit').onclick = async () => {
   const ok = await ask('Quit Claude Deck?', 'This stops every terminal in the deck. Your Claude conversations stay saved. Closing only the browser tab keeps everything running.', [['yes', 'Quit deck']]);
   if (!ok) return;
